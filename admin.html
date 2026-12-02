@@ -69,11 +69,28 @@
 
       <div class="tabs">
         <button class="tab-btn active" data-tab="produits" onclick="showTab('produits',this)">📦 Produits</button>
-        <button class="tab-btn" data-tab="reservations" onclick="showTab('reservations',this)">🔔 Réservations</button>
+        <button class="tab-btn" data-tab="reservations" onclick="showTab('reservations',this)">🔔 Réservations <span class="tab-badge" id="resBadge" hidden></span></button>
         <button class="tab-btn" data-tab="services" onclick="showTab('services',this)">💱 Services</button>
         <button class="tab-btn" data-tab="horaires" onclick="showTab('horaires',this)">🕒 Horaires</button>
         <button class="tab-btn" data-tab="apparence" onclick="showTab('apparence',this)">🎨 Logos &amp; photos</button>
+        <button class="tab-btn" data-tab="suggestions" onclick="showTab('suggestions',this)">💡 Suggestions <span class="tab-badge" id="sgBadge" hidden></span></button>
       </div>
+
+      <div class="tab-pane hidden" id="tab-suggestions">
+        <div class="sg-head">
+          <div><h3>Suggestions</h3><p class="svc-admin-sub">Ce que vos clients aimeraient trouver en rayon, triées par nombre de demandes.</p></div>
+          <span class="sg-month" id="sgMonth"></span>
+        </div>
+        <div class="sg-stats" id="sgStats"></div>
+        <div class="sg-cols">
+          <div class="sg-left">
+            <div class="sg-filters" id="sgFilters" aria-label="Filtrer par statut"></div>
+            <div class="search"><span>🔍</span><input type="text" id="sgSearch" placeholder="Rechercher une suggestion, un pays, une marque…" oninput="renderSuggestions()" aria-label="Rechercher une suggestion"></div>
+            <div class="sg-table" id="sgTable"><div class="loading">Chargement…</div></div>
+          </div>
+          <aside class="sg-detail" id="sgDetail" aria-label="Détail de la suggestion"></aside>
+        </div>
+      </div><!-- /tab-suggestions -->
 
       <div class="tab-pane hidden" id="tab-services">
       <div class="svc-admin">
@@ -169,6 +186,7 @@
       <details class="import-box add-box" id="addBox" open>
         <summary>➕ Ajouter un produit</summary>
         <form class="import-inner add-form" id="addForm" onsubmit="addProduct(); return false;" novalidate>
+          <p class="add-from-sg" id="addFromSg" hidden></p>
           <div class="add-grid">
             <label class="add-f add-wide"><span>Nom du produit <em>*</em></span>
               <input type="text" id="addName" placeholder="Ex : Fonio précuit (Mali) 1 kg" autocomplete="off" required></label>
@@ -274,6 +292,7 @@
     loadSiteImages();
     loadHours();
     loadReservations();
+    loadSuggestions();
   }
 
   /* ---------- Photos & logos (réglages du site) ---------- */
@@ -502,7 +521,14 @@
       box.innerHTML = '<div class="loading">⚠️ Lancez d\'abord <b>purge-reservations.sql</b> dans Supabase pour créer la table des réservations.</div>';
       console.warn('reservations:', error); return;
     }
-    resList = data || []; renderReservations();
+    resList = data || []; renderReservations(); updateResBadge();
+  }
+  // Pastille sur l'onglet + titre de la page : réservations encore à préparer
+  function updateResBadge(){
+    const now = new Date();
+    const n = groupReservations(resList).filter(g=> now <= reservationExpiry(g.created_at, g.heure_recup)).length;
+    const el = document.getElementById('resBadge'); if(el){ el.hidden = !n; el.textContent = n; }
+    document.title = (n ? `(${n}) ` : '') + 'Back-office · Gamme Market';
   }
   function fmtResDate(iso){
     if(!iso) return '';
@@ -525,8 +551,8 @@
   function groupReservations(list){
     const groups=[], map={};
     list.forEach(r=>{
-      const k=(r.nom||'')+'|'+(r.telephone||'')+'|'+(r.heure_recup||'')+'|'+String(r.created_at||'').slice(0,16);
-      if(!map[k]){ map[k]={nom:r.nom,telephone:r.telephone,heure_recup:r.heure_recup,created_at:r.created_at,items:[],ids:[]}; groups.push(map[k]); }
+      const k=r.ref ? 'ref|'+r.ref : (r.nom||'')+'|'+(r.telephone||'')+'|'+(r.heure_recup||'')+'|'+String(r.created_at||'').slice(0,16);
+      if(!map[k]){ map[k]={ref:r.ref||'',nom:r.nom,telephone:r.telephone,heure_recup:r.heure_recup,created_at:r.created_at,items:[],ids:[]}; groups.push(map[k]); }
       map[k].items.push(r); map[k].ids.push(r.id);
     });
     return groups;
@@ -551,7 +577,7 @@
         : `<span class="res-exp res-exp-in">À garder jusqu'à ${expTxt}${mins<=120?` · reste ${mins} min`:''}</span>`;
       return `<div class="res-row${expired?' res-expired':''}">
         <div class="res-main">
-          <div class="res-top"><b>${esc(g.nom||'-')}</b><span class="res-date">${fmtResDate(g.created_at)}</span></div>
+          <div class="res-top"><b>${esc(g.nom||'-')}</b>${g.ref?`<span class="res-ref">${esc(g.ref)}</span>`:''}<span class="res-date">${fmtResDate(g.created_at)}</span></div>
           <div class="res-pickup">${g.heure_recup?`Récupération : ${esc(g.heure_recup)} · `:''}${statusHtml}</div>
           <ul class="res-items">${items}</ul>
           <div class="res-tel">${esc(g.telephone||'-')}</div>
@@ -572,7 +598,7 @@
     resList = resList.filter(r=>!ids.includes(r.id)); renderReservations(); toast();
   }
   // Rafraîchit le suivi d'expiration chaque minute quand l'onglet Réservations est ouvert
-  setInterval(()=>{ const pane=document.getElementById('tab-reservations'); if(pane && !pane.classList.contains('hidden') && resList.length) renderReservations(); }, 60000);
+  setInterval(()=>{ if(document.getElementById('panel').style.display!=='none') loadReservations(); }, 60000);
 
   function renderStats(){
     const tot=products.length;
@@ -614,6 +640,253 @@
     document.getElementById('boTable').innerHTML = rows;
     renderStats();
     renderShoppingList();
+  }
+
+
+  /* =====================================================================
+     BOÎTE À IDÉES : suggestions des clients
+     ===================================================================== */
+  let sgList = [], sgContacts = [], sgEvents = [], sgFilter = 'all', sgSel = null, sgPending = null, sgReady = false;
+  const sgOpened = new Set();   // contacts dont le message WhatsApp a été ouvert
+  const SG_ST = {
+    nouvelle:{ l:'Nouvelle', c:'st-new' }, etude:{ l:"À l'étude", c:'st-study' }, commandee:{ l:'Commandée', c:'st-ordered' },
+    arrivee:{ l:'Arrivée en rayon', c:'st-in' }, refusee:{ l:'Refusée', c:'st-no' }
+  };
+  const SG_FILTERS = [['all','Toutes'],['nouvelle','Nouvelles'],['etude',"À l'étude"],['commandee','Commandées'],['arrivee','Arrivées'],['refusee','Refusées']];
+  const sgBadge = st => `<span class="sg-badge ${SG_ST[st].c}">${SG_ST[st].l}</span>`;
+  const sgDate = iso => iso ? new Date(iso).toLocaleDateString('fr-FR',{ day:'numeric', month:'short' }) : '';
+  function sgAgo(iso){
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if(m < 60) return `il y a ${Math.max(m,1)} min`;
+    const h = Math.round(m/60); if(h < 24) return `il y a ${h} h`;
+    const d = Math.round(h/24); return `il y a ${d} jour${d>1?'s':''}`;
+  }
+  const sgPendingContacts = id => sgContacts.filter(c=>c.suggestion_id===id && c.contact && !c.notified_at);
+  const sgNotifiedCount = id => sgContacts.filter(c=>c.suggestion_id===id && c.notified_at).length;
+
+  async function loadSuggestions(){
+    const table = document.getElementById('sgTable'); if(!table) return;
+    const since = new Date(); since.setDate(1); since.setHours(0,0,0,0); since.setMonth(since.getMonth()-1);
+    const [a, b, c] = await Promise.all([
+      sb.from('suggestions').select('*').order('votes',{ascending:false}).order('last_request_at',{ascending:false}),
+      sb.from('suggestion_contacts').select('*').order('created_at',{ascending:true}),
+      sb.from('suggestion_events').select('created_at,suggestion_id,kind').gte('created_at', since.toISOString()).limit(5000)
+    ]);
+    if(a.error){
+      table.innerHTML = '<div class="loading">⚠️ Lancez d\'abord <b>suggestions.sql</b> dans Supabase pour activer la boîte à idées.</div>';
+      console.warn('suggestions:', a.error); return;
+    }
+    sgList = a.data || []; sgContacts = b.data || []; sgEvents = c.data || []; sgReady = true;
+    if(sgSel && !sgList.some(s=>s.id===sgSel)) sgSel = null;
+    renderSuggestions();
+  }
+  function updateSgBadge(){
+    const n = sgList.filter(s=>s.status==='nouvelle').length;
+    const el = document.getElementById('sgBadge'); if(!el) return;
+    el.hidden = !n; el.textContent = n;
+  }
+  function renderSgStats(){
+    const el = document.getElementById('sgStats'); if(!el) return;
+    const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1), p0 = new Date(now.getFullYear(), now.getMonth()-1, 1);
+    const reqs = e => e.kind==='new' || e.kind==='vote';
+    const cur = sgEvents.filter(e=>reqs(e) && new Date(e.created_at) >= m0);
+    const prev = sgEvents.filter(e=>reqs(e) && new Date(e.created_at) >= p0 && new Date(e.created_at) < m0);
+    const diff = cur.length - prev.length;
+    const news = sgList.filter(s=>s.status==='nouvelle');
+    const oldest = news.reduce((o,s)=> !o || new Date(s.created_at) < new Date(o) ? s.created_at : o, null);
+    const live = sgList.filter(s=>s.status!=='refusee');
+    const inShop = sgList.filter(s=>s.status==='arrivee').length;
+    const pct = live.length ? Math.round(inShop*100/live.length) : 0;
+    const tally = key => { const m = {}; cur.forEach(e=>{ const s = sgList.find(x=>x.id===e.suggestion_id); const v = s && s[key]; if(v) m[v]=(m[v]||0)+1; }); return Object.entries(m).sort((x,y)=>y[1]-x[1])[0]; };
+    const topCat = tally('category'), topCountry = tally('country');
+    const month = now.toLocaleDateString('fr-FR',{ month:'long', year:'numeric' });
+    document.getElementById('sgMonth').textContent = month.charAt(0).toUpperCase() + month.slice(1);
+    el.innerHTML = `
+      <div class="sg-stat"><b>${cur.length}</b><span>demande${cur.length>1?'s':''} ce mois</span><small>${prev.length||diff ? (diff>=0?'+':'')+diff+' par rapport au mois dernier' : 'Premier mois de la boîte à idées'}</small></div>
+      <div class="sg-stat is-new"><b>${news.length}</b><span>nouvelle${news.length>1?'s':''} à traiter</span><small>${oldest ? 'La plus ancienne : '+sgAgo(oldest) : 'Tout est traité'}</small></div>
+      <div class="sg-stat is-in"><b>${pct}&nbsp;%</b><span>arrivées en rayon</span><small>${inShop} produit${inShop>1?'s':''} sur ${live.length} demandé${live.length>1?'s':''}</small></div>
+      <div class="sg-stat is-cat"><b class="sg-stat-txt">${esc(topCat ? topCat[0] : 'Pas encore de données')}</b><span>catégorie la plus demandée ce mois</span><small>${topCountry ? 'Pays n°1 : '+esc(topCountry[0]) : ''}</small></div>`;
+  }
+  function renderSuggestions(){
+    if(!sgReady) return;
+    updateSgBadge(); renderSgStats();
+    const count = k => k==='all' ? sgList.length : sgList.filter(s=>s.status===k).length;
+    document.getElementById('sgFilters').innerHTML = SG_FILTERS.map(([k,l])=>
+      `<button type="button" class="sg-filter${sgFilter===k?' is-on':''}" aria-pressed="${sgFilter===k}" onclick="sgSetFilter('${k}')">${l} <span>${count(k)}</span></button>`).join('');
+    const q = impNorm(document.getElementById('sgSearch').value||'');
+    const list = sgList.filter(s=> (sgFilter==='all' || s.status===sgFilter) &&
+      (!q || impNorm([s.name, s.brand, s.country, s.category].concat(s.aliases||[]).join(' ')).includes(q)));
+    const table = document.getElementById('sgTable');
+    if(!sgList.length){
+      table.innerHTML = '<div class="sg-empty"><b>Aucune suggestion pour le moment.</b><span>Elles arrivent depuis la recherche du site et la section « Boîte à idées » de l\'accueil.</span></div>';
+    } else if(!list.length){
+      table.innerHTML = '<div class="sg-empty"><b>Aucune suggestion dans ce filtre.</b></div>';
+    } else {
+      table.innerHTML = `<div class="sg-row sg-th"><div>Produit</div><div>Demandes</div><div>À prévenir</div><div>Statut</div></div>` +
+        list.map(s=>{
+          const pend = sgPendingContacts(s.id).length, done = sgNotifiedCount(s.id);
+          const details = [s.category, s.country, s.brand].filter(Boolean).map(esc).join(' · ');
+          const merged = (s.aliases||[]).length ? ` · ${(s.aliases||[]).length+1} libellés regroupés` : '';
+          return `<button type="button" class="sg-row${sgSel===s.id?' is-sel':''}" onclick="sgSelect(${s.id})">
+              <div class="sg-name"><b>${esc(s.name)}</b><span>${details||'Sans détail'}${merged}${s.photo_path?' · photo':''}</span></div>
+              <div class="sg-votes">${s.votes}</div>
+              <div class="sg-notify${!pend && done ? ' is-done' : ''}">${pend ? pend : (done ? 'Tous prévenus' : '0')}</div>
+              <div>${sgBadge(s.status)}</div>
+            </button>`;
+        }).join('');
+    }
+    renderSgDetail();
+  }
+  function sgSetFilter(k){ sgFilter = k; renderSuggestions(); }
+  function sgSelect(id){
+    sgSel = id; renderSuggestions();
+    if(window.innerWidth < 980){ const d = document.getElementById('sgDetail'); if(d) d.scrollIntoView({ behavior:'smooth', block:'start' }); }
+  }
+  function sgWaNumber(c){
+    let d = String(c||'').replace(/[^\d+]/g,'');
+    if(d.startsWith('+')) d = d.slice(1); else if(d.startsWith('00')) d = d.slice(2); else if(/^0\d{9}$/.test(d)) d = '33'+d.slice(1);
+    return d.replace(/\D/g,'');
+  }
+  function sgMessage(s, first){
+    return `Bonjour${first?' '+first:''}, bonne nouvelle : « ${s.name} » que vous nous aviez demandé est arrivé chez Gamme Market (53 rue Nationale, Cholet). À très vite ! (Message unique, votre contact est ensuite supprimé.)`;
+  }
+  function renderSgDetail(){
+    const box = document.getElementById('sgDetail'); if(!box) return;
+    const s = sgList.find(x=>x.id===sgSel);
+    if(!s){ box.innerHTML = '<div class="sg-detail-empty">Sélectionnez une suggestion pour voir le détail, changer son statut et prévenir les clients.</div>'; return; }
+    const pend = sgPendingContacts(s.id), done = sgNotifiedCount(s.id);
+    const canNotify = s.status==='arrivee';
+    const contacts = pend.map(c=>{
+      const isMail = c.contact.includes('@');
+      const opened = sgOpened.has(c.id);
+      const act = !canNotify ? '' : opened
+        ? `<button type="button" class="sg-mini is-ok" onclick="sgMarkNotified(${c.id})">Marquer prévenu</button>`
+        : (isMail
+          ? `<a class="sg-mini" href="mailto:${esc(c.contact)}?subject=${encodeURIComponent('Votre produit est arrivé chez Gamme Market')}&body=${encodeURIComponent(sgMessage(s, c.first_name))}" onclick="sgOpenedContact(${c.id})">Écrire</a>`
+          : `<a class="sg-mini is-wa" href="https://wa.me/${sgWaNumber(c.contact)}?text=${encodeURIComponent(sgMessage(s, c.first_name))}" target="_blank" rel="noopener" onclick="sgOpenedContact(${c.id})">Prévenir</a>`);
+      return `<li><div><b>${esc(c.first_name||'Client')}</b><span>${esc(c.contact)}</span></div>${act}</li>`;
+    }).join('');
+    const others = sgList.filter(x=>x.id!==s.id).sort((a,b)=>a.name.localeCompare(b.name,'fr'));
+    box.innerHTML = `
+      <div class="sg-photo" id="sgPhoto">${s.photo_path ? '<span>Chargement de la photo…</span>' : '<span>Pas de photo envoyée</span>'}</div>
+      <h3>${esc(s.name)}</h3>
+      <p class="sg-meta">${s.votes} demande${s.votes>1?'s':''} · première le ${sgDate(s.created_at)}, dernière ${sgAgo(s.last_request_at)}</p>
+      ${[s.brand && `<b>Marque et format :</b> ${esc(s.brand)}`, s.category && `<b>Catégorie :</b> ${esc(s.category)}`, s.country && `<b>Pays :</b> ${esc(s.country)}`].filter(Boolean).map(t=>`<p class="sg-line">${t}</p>`).join('')}
+      ${(s.aliases||[]).length ? `<div class="sg-merged"><b>Doublons regroupés automatiquement</b><span>${(s.aliases||[]).map(a=>'« '+esc(a)+' »').join(', ')}</span></div>` : ''}
+      <h4>Statut</h4>
+      <div class="sg-status">${Object.keys(SG_ST).map(k=>`<button type="button" class="sg-badge ${SG_ST[k].c}${s.status===k?' is-on':''}" aria-pressed="${s.status===k}" onclick="sgSetStatus(${s.id},'${k}')">${SG_ST[k].l}</button>`).join('')}</div>
+      <h4>Clients à prévenir (${pend.length})${done?` <small>${done} déjà prévenu${done>1?'s':''}</small>`:''}</h4>
+      ${pend.length ? `<ul class="sg-contacts">${contacts}</ul>` : '<p class="sg-hint">Aucun contact en attente.</p>'}
+      ${pend.length && !canNotify ? '<p class="sg-hint">Le bouton « Prévenir » apparaît quand le statut passe à « Arrivée en rayon ». Après l\'envoi, le contact est effacé.</p>' : ''}
+      <h4>Note interne</h4>
+      <textarea class="sg-note" maxlength="1000" placeholder="Ex : fournisseur contacté le 3/12, prix d'achat 2,10 €" onchange="sgSaveNote(${s.id}, this.value)">${esc(s.note||'')}</textarea>
+      ${s.product_id
+        ? `<p class="sg-hint sg-linked">Relié à la fiche produit n°${s.product_id} dans l'onglet Produits.</p>`
+        : `<button type="button" class="btn sg-add" onclick="sgToCatalogue(${s.id})">Ajouter au catalogue</button>
+           <p class="sg-hint">Crée la fiche produit préremplie (nom, catégorie, photo) dans l'onglet Produits.</p>`}
+      <details class="sg-more"><summary>Autres actions</summary>
+        ${others.length ? `<label class="sg-merge">Fusionner avec une autre suggestion (doublon)
+          <span><select id="sgMergeTarget"><option value="">Choisir…</option>${others.map(o=>`<option value="${o.id}">${esc(o.name)} (${o.votes})</option>`).join('')}</select>
+          <button type="button" class="btn ghost" onclick="sgMerge(${s.id})">Fusionner</button></span></label>` : ''}
+        <button type="button" class="sg-del" onclick="sgDelete(${s.id})">Supprimer cette suggestion</button>
+      </details>`;
+    if(s.photo_path) sgLoadPhoto(s);
+  }
+  async function sgLoadPhoto(s){
+    const { data, error } = await sb.storage.from('suggestions').createSignedUrl(s.photo_path, 3600);
+    const el = document.getElementById('sgPhoto'); if(!el || sgSel!==s.id) return;
+    el.innerHTML = (error || !data) ? '<span>Photo indisponible</span>'
+      : `<a href="${esc(data.signedUrl)}" target="_blank" rel="noopener"><img src="${esc(data.signedUrl)}" alt="Photo envoyée par le client"></a>`;
+  }
+  async function sgUpdate(id, patch){
+    const { error } = await sb.from('suggestions').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id);
+    if(error){ alert('Erreur : '+error.message); return false; }
+    const s = sgList.find(x=>x.id===id); if(s) Object.assign(s, patch);
+    toast(); return true;
+  }
+  async function sgSetStatus(id, st){
+    const s = sgList.find(x=>x.id===id); if(!s || s.status===st) return;
+    if(st==='refusee' && sgPendingContacts(id).length && !confirm('Refuser cette suggestion ? Les coordonnées des clients en attente seront effacées.')) return;
+    if(!(await sgUpdate(id, { status: st }))) return;
+    if(st==='refusee'){
+      const ids = sgPendingContacts(id).map(c=>c.id);
+      if(ids.length){ const { error } = await sb.from('suggestion_contacts').update({ contact:null }).in('id', ids); if(!error) sgContacts.forEach(c=>{ if(ids.includes(c.id)) c.contact = null; }); }
+    }
+    renderSuggestions();
+  }
+  function sgOpenedContact(cid){ sgOpened.add(cid); setTimeout(renderSgDetail, 300); }
+  async function sgMarkNotified(cid){
+    const now = new Date().toISOString();
+    const { error } = await sb.from('suggestion_contacts').update({ notified_at: now, contact: null }).eq('id', cid);
+    if(error){ alert('Erreur : '+error.message); return; }
+    const c = sgContacts.find(x=>x.id===cid); if(c){ c.notified_at = now; c.contact = null; }
+    sgOpened.delete(cid); toast(); renderSuggestions();
+  }
+  async function sgSaveNote(id, v){ await sgUpdate(id, { note: v.trim() || null }); }
+  async function sgDelete(id){
+    const s = sgList.find(x=>x.id===id); if(!s) return;
+    if(!confirm(`Supprimer définitivement « ${s.name} » et ses contacts ?`)) return;
+    const { error } = await sb.from('suggestions').delete().eq('id', id);
+    if(error){ alert('Erreur : '+error.message); return; }
+    if(s.photo_path) sb.storage.from('suggestions').remove([s.photo_path]);
+    sgList = sgList.filter(x=>x.id!==id); sgContacts = sgContacts.filter(c=>c.suggestion_id!==id); sgSel = null;
+    toast(); renderSuggestions();
+  }
+  async function sgMerge(srcId){
+    const tgtId = Number((document.getElementById('sgMergeTarget')||{}).value);
+    const src = sgList.find(x=>x.id===srcId), tgt = sgList.find(x=>x.id===tgtId);
+    if(!src || !tgt){ alert('Choisissez la suggestion à garder.'); return; }
+    if(!confirm(`Fusionner « ${src.name} » dans « ${tgt.name} » ? Les demandes et les contacts sont additionnés.`)) return;
+    const aliases = [...new Set((tgt.aliases||[]).concat([src.name], src.aliases||[]))].filter(a=>a!==tgt.name).slice(0,30);
+    const r1 = await sb.from('suggestion_contacts').update({ suggestion_id: tgtId }).eq('suggestion_id', srcId);
+    const r2 = await sb.from('suggestion_events').update({ suggestion_id: tgtId }).eq('suggestion_id', srcId);
+    if(r1.error || r2.error){ alert('Erreur : '+(r1.error||r2.error).message); return; }
+    const ok = await sgUpdate(tgtId, { votes: tgt.votes + src.votes, aliases,
+      brand: tgt.brand || src.brand, category: tgt.category || src.category, country: tgt.country || src.country, photo_path: tgt.photo_path || src.photo_path });
+    if(!ok) return;
+    const { error } = await sb.from('suggestions').delete().eq('id', srcId);
+    if(error){ alert('Erreur : '+error.message); }
+    sgSel = tgtId; await loadSuggestions();
+  }
+
+  // « Ajouter au catalogue » : préremplit le formulaire de l'onglet Produits
+  function sgToCatalogue(id){
+    const s = sgList.find(x=>x.id===id); if(!s) return;
+    sgPending = { id: s.id, name: s.name, photo_path: s.photo_path };
+    showTab('produits', document.querySelector('.tab-btn[data-tab="produits"]'));
+    const box = document.getElementById('addBox'); if(box) box.open = true;
+    fillAddForm();
+    document.getElementById('addName').value = s.brand && !impNorm(s.name).includes(impNorm(s.brand)) ? `${s.name} (${s.brand})` : s.name;
+    const sel = document.getElementById('addCat');
+    const want = impNorm(s.category||'').split(/[^a-z]+/).filter(w=>w.length>3);
+    const match = [...sel.options].find(o=> o.value && o.value!=='__new__' && want.some(w=>impNorm(o.value).includes(w.slice(0,6))));
+    sel.value = match ? match.value : '';
+    toggleNewCat();
+    const note = document.getElementById('addFromSg');
+    note.hidden = false;
+    note.innerHTML = `Depuis la suggestion « <b>${esc(s.name)}</b> »${s.photo_path?', avec la photo du client':''}. Une fois ajouté, le produit est relié et la suggestion passe « Arrivée en rayon ». <button type="button" class="link-btn" onclick="sgCancelPending()">Annuler</button>`;
+    setTimeout(()=>{ (match ? document.getElementById('addPrice') : sel).focus(); box && box.scrollIntoView({ behavior:'smooth', block:'start' }); }, 60);
+  }
+  function sgCancelPending(){ sgPending = null; const n = document.getElementById('addFromSg'); if(n){ n.hidden = true; n.innerHTML = ''; } }
+  async function sgAfterProductAdded(product, hadPhoto){
+    if(!sgPending) return;
+    const pend = sgPending; sgPending = null; sgCancelPending();
+    if(!hadPhoto && pend.photo_path){
+      try {
+        const { data: blob, error } = await sb.storage.from('suggestions').download(pend.photo_path);
+        if(error) throw error;
+        const img = await resizeImage(blob, 800, 0.82);
+        const path = `produit-${product.id}-${Date.now()}.jpg`;
+        const up = await sb.storage.from('produits').upload(path, img, { contentType:'image/jpeg', upsert:true, cacheControl:'3600' });
+        if(up.error) throw up.error;
+        const url = sb.storage.from('produits').getPublicUrl(path).data.publicUrl;
+        await sb.from('products').update({ image_url:url }).eq('id', product.id);
+        const p = products.find(x=>x.id===product.id); if(p) p.image_url = url;
+        renderBO();
+      } catch(e){ console.warn('photo suggestion → produit:', e); }
+    }
+    await sgUpdate(pend.id, { product_id: product.id, status: 'arrivee' });
+    renderSuggestions();
   }
 
   /* ---------- Catégorie : menu déroulant + nouvelle catégorie ---------- */
@@ -789,7 +1062,9 @@
     if(error){ say("Le produit n'a pas été ajouté : " + error.message); return; }
     products.push(data); fillCatFilter(); renderBO(); fillAddForm();
     const photo = $('addPhoto');
-    if(photo.files && photo.files[0]) await uploadPhoto(data.id, photo);
+    const hadPhoto = !!(photo.files && photo.files[0]);
+    if(hadPhoto) await uploadPhoto(data.id, photo);
+    await sgAfterProductAdded(data, hadPhoto);
     // On garde la catégorie et l'unité pour enchaîner les ajouts du même rayon
     $('addName').value = ''; $('addPrice').value = ''; $('addQty').value = '10'; $('addCatNew').value = '';
     if($('addCat').value === '__new__'){ $('addCat').value = category; toggleNewCat(); }

@@ -93,6 +93,7 @@
         <a href="#infos">Infos &amp; horaires</a>
       </nav>
       <div class="nav-actions">
+        <button class="gs-open" id="gsOpen" type="button" onclick="openSearch()" aria-label="Rechercher un produit" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16.6" y2="16.6"/></svg><span>Rechercher un produit</span></button>
         <button class="burger" id="burger" onclick="toggleMenu()" aria-label="Ouvrir le menu">☰</button>
       </div>
     </div>
@@ -100,6 +101,7 @@
       <a href="#produits" onclick="closeMenu()">Alimentaire</a>
       <a href="#beaute" onclick="closeMenu()">Cosmétiques</a>
       <a href="#services" onclick="closeMenu()">Services</a>
+      <a href="#idees" onclick="closeMenu()">Boîte à idées</a>
       <a href="#apropos" onclick="closeMenu()">À propos</a>
       <a href="#avis" onclick="closeMenu()">Avis</a>
       <a href="#infos" onclick="closeMenu()">Infos &amp; horaires</a>
@@ -162,6 +164,22 @@
         </label>
       </div>
       <div class="shop-body" id="shop-beauty"><div class="loading">Chargement des produits…</div></div>
+    </div>
+  </section>
+
+  <section id="idees" class="ideas">
+    <div class="wrap ideas-grid">
+      <div class="ideas-intro">
+        <span class="pill">Vous nous avez demandé</span>
+        <h2>Un produit vous manque&nbsp;?</h2>
+        <p>Proposez-le ou soutenez une demande d'un autre client. Les produits les plus demandés passent en commande.</p>
+        <button type="button" class="btn" onclick="openIdea('')">Suggérer un produit</button>
+        <div class="ideas-won" id="ideasWon" hidden></div>
+      </div>
+      <div class="ideas-top">
+        <h3 class="ideas-top-title" id="ideasTopTitle">Les plus demandés</h3>
+        <div class="idea-list" id="ideasTop"><div class="loading">Chargement…</div></div>
+      </div>
     </div>
   </section>
 
@@ -252,7 +270,7 @@
         </div>
         <div>
           <h4>Navigation</h4>
-          <a href="#produits">Nos produits</a><a href="#services">Services</a><a href="#apropos">À propos</a><a href="#avis">Avis</a><a href="#infos">Horaires &amp; contact</a>
+          <a href="#produits">Nos produits</a><a href="#idees">Boîte à idées</a><a href="#services">Services</a><a href="#apropos">À propos</a><a href="#avis">Avis</a><a href="#infos">Horaires &amp; contact</a>
         </div>
         <div>
           <h4>Contact</h4>
@@ -298,6 +316,31 @@
     <div id="cartBody"></div>
   </div>
 </div>
+
+<!-- Boîte à idées : formulaire de suggestion -->
+<div class="modal-overlay drawer" id="ideaModal" onclick="if(event.target===this)closeIdea()">
+  <div class="modal cart-modal idea-modal" role="dialog" aria-modal="true" aria-labelledby="ideaTitle">
+    <button class="modal-close" onclick="closeIdea()" aria-label="Fermer">✕</button>
+    <div id="ideaBody"></div>
+  </div>
+</div>
+
+<!-- Recherche unique (tout le magasin) -->
+<div class="gs" id="gsOverlay" hidden role="dialog" aria-modal="true" aria-label="Rechercher dans le magasin">
+  <div class="gs-panel">
+    <div class="wrap gs-inner">
+      <div class="gs-bar">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16.6" y2="16.6"/></svg>
+        <input type="search" id="gsInput" placeholder="Produit, marque, rayon…" autocomplete="off" enterkeyhint="search" aria-label="Rechercher un produit" oninput="gsInputChanged(this.value)">
+        <button type="button" class="gs-close" onclick="closeSearch()">Fermer</button>
+      </div>
+      <div class="gs-tabs" id="gsTabs" role="tablist"></div>
+      <div class="gs-body" id="gsBody"></div>
+    </div>
+  </div>
+</div>
+
+<div class="gm-toast" id="gmToast" role="status" aria-live="polite"></div>
 
 <!-- Barre "Ma liste de courses" -->
 <button class="cart-bar" id="cartBar" onclick="openCart()" hidden aria-label="Voir ma liste de courses">
@@ -463,7 +506,7 @@
         <h3>${title} <span>${list.length} produit${list.length>1?'s':''}</span></h3>
       </div>`;
     if(!list.length){
-      body.innerHTML = head + `<div class="empty"><p>Aucun produit ne correspond à « ${esc(sh.q)} ».</p><p>Essayez un autre mot, ou parcourez les rayons.</p><button type="button" class="btn ghost" onclick="setShelfCat('${key}','Tous')">Voir tous les rayons</button></div>`;
+      body.innerHTML = head + `<div class="shelf-empty">${ideaEmptyHtml(sh.q)}<button type="button" class="link-btn" onclick="setShelfCat('${key}','Tous')">Voir tous les rayons</button></div>`;
       return;
     }
     const shown = list.slice(0, sh.limit), rest = list.length - shown.length;
@@ -505,6 +548,7 @@
     foodProducts   = allProducts.filter(p=>!isBeauty(p.category));
     beautyProducts = allProducts.filter(p=> isBeauty(p.category));
     renderShelf('food'); renderShelf('beauty');
+    if(typeof renderIdeas==='function' && ideas.length) renderIdeas();
   }
   loadProducts();
   initSettingsThenServices();
@@ -695,7 +739,11 @@
       </div>
       <div class="modal-err" id="resErr"></div>
       <button class="btn modal-submit" onclick="addToCart()">${inCart(p.id)?'Mettre à jour ma liste':'Ajouter à ma liste'}</button>
-      ${epuise?'<p class="modal-note">Ce produit est actuellement épuisé : votre demande sera notée pour le réapprovisionnement.</p>':''}`;
+      ${epuise?'<p class="modal-note">Ce produit est actuellement épuisé : votre demande sera notée pour le réapprovisionnement.</p>':''}
+      <div class="modal-share">
+        <button type="button" onclick="shareProduct(${p.id})">${SHARE_SVG}<span>Partager</span></button>
+        <a href="${esc(productPath(p))}">Voir la fiche produit</a>
+      </div>`;
     document.getElementById('reserveModal').classList.add('open');
     document.body.style.overflow='hidden';
   }
@@ -746,6 +794,7 @@
   function pickSlot(v){ chosenSlot = v; }
   function renderCart(){
     const body=document.getElementById('cartBody'); if(!body) return;
+    const ttl=document.getElementById('cartTitle'); if(ttl) ttl.hidden=false;
     if(!cart.length){
       body.innerHTML='<div class="cart-empty"><p>Votre liste est vide.</p><p>Appuyez sur + sous un produit pour l\'ajouter.</p><button type="button" class="btn" onclick="closeCart()">Parcourir les rayons</button></div>';
       return;
@@ -793,8 +842,8 @@
         <div class="modal-field"><label for="cartPhone">Votre numéro de téléphone</label><input type="tel" id="cartPhone" autocomplete="tel" inputmode="tel" placeholder="XX XX XX XX XX"><small>Le magasin vous prévient en cas d'indisponibilité.</small></div>
         <div class="modal-err" id="cartErr" role="alert"></div>
         <label class="modal-consent"><input type="checkbox" id="cartConsent"><span>J'accepte que mon numéro soit utilisé uniquement par Gamme Market pour me contacter au sujet de ma réservation. Il n'est pas utilisé à d'autres fins, ni transmis à des tiers, et est supprimé une fois la réservation traitée. <a href="/politique-confidentialite" target="_blank" rel="noopener">Politique de confidentialité</a>.</span></label>
-        <button class="btn modal-submit btn-wa" onclick="sendCart()"><span class="wa-ico">${WA_SVG}</span> Envoyer ma réservation sur WhatsApp</button>
-        <p class="checkout-note">WhatsApp s'ouvre avec votre liste déjà rédigée : appuyez sur «&nbsp;Envoyer&nbsp;» pour que le magasin la reçoive.</p>
+        <button class="btn modal-submit booking-submit" onclick="sendCart()">Réserver mes produits</button>
+        <p class="checkout-note">Vous recevez aussitôt un numéro de réservation. Paiement en magasin au retrait.</p>
       </div>`;
   }
   async function sendCart(){
@@ -809,41 +858,496 @@
     if(!consent || !consent.checked){ err.textContent='Merci de cocher la case de consentement pour continuer.'; err.classList.add('show'); return; }
     const btn=document.querySelector('#cartModal .modal-submit'); if(btn){ btn.disabled=true; btn.textContent='Envoi…'; }
 
-    // 1) Enregistrement en base (une ligne par produit) : le gérant ne perd jamais une commande.
-    const rows=cart.map(it=>({ nom:name, produit:it.name, produit_id:it.id, quantite:it.qty, unite:it.unit||'', telephone:phone, heure_recup:pickup }));
-    try { await sb.from('reservations').insert(rows); } catch(e){ console.warn('reservations:', e); }
+    // 1) Enregistrement en base (une ligne par produit, regroupées par un numéro de réservation)
+    const ref = makeRef();
+    const rows=cart.map(it=>({ ref, nom:name, produit:it.name, produit_id:it.id, quantite:it.qty, unite:it.unit||'', telephone:phone, heure_recup:pickup }));
+    let saved = false;
+    try {
+      let { error } = await sb.from('reservations').insert(rows);
+      if(error && /ref/i.test(error.message||'')){   // colonne « ref » pas encore créée : on enregistre sans numéro
+        ({ error } = await sb.from('reservations').insert(rows.map(({ref, ...r})=>r)));
+      }
+      saved = !error; if(error) console.warn('reservations:', error);
+    } catch(e){ console.warn('reservations:', e); }
 
-    // 2) Notification du gérant
-    let auto=false;
+    // 2) Notification automatique éventuelle (webhook)
     if(RESERVATION_WEBHOOK){
-      try { await fetch(RESERVATION_WEBHOOK, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({nom:name, telephone:phone, heure_recup:pickup, items:cart})}); auto=true; }
+      try { await fetch(RESERVATION_WEBHOOK, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ref, nom:name, telephone:phone, heure_recup:pickup, items:cart})}); }
       catch(e){ console.warn('webhook:', e); }
     }
-    const {sum,unknown}=cartTotal();
-    if(!auto){
-      let msg=`Bonjour Gamme Market 👋\nRéservation (mise de côté 1h) :\n`;
-      cart.forEach(it=>{ const l=estimateLine(it); msg+=`• ${it.name} · ${isKg(it.unit)?qtyLabel(it):'Qté '+it.qty}${l!=null?` (~${eur(l)})`:''}\n`; });
-      msg+=`\nTotal estimé : ~${eur(sum)}${unknown?' (hors produits au prix magasin)':''}\n`;
-      msg+=`Récupération : ${pickup}\nNom : ${name}\nNuméro : ${phone}`;
-      window.open('https://wa.me/'+WHATSAPP_GERANT+'?text='+encodeURIComponent(msg), '_blank');
-    }
+    const {sum}=cartTotal();
+    const items = cart.map(it=>{ const l=estimateLine(it); return { label:`${it.name} × ${qtyLabel(it)}`, amount: l==null?'en magasin':eur(l) }; });
+    lastBooking = { ref, name, phone, pickup, sum, items, lines: items.map(i=>`${i.label} (${i.amount})`) };
 
-    document.getElementById('cartBody').innerHTML = auto
-      ? `<div class="modal-success">
-          <div class="ok">✓</div>
-          <h3>Merci ${esc(name)} !</h3>
-          <p>Votre réservation a été transmise au magasin. Vos produits sont mis de côté <b>pendant 1h</b> (${esc(pickup)}). Le magasin vous recontacte au <b>${esc(phone)}</b> en cas d'indisponibilité.</p>
-          <button class="btn" onclick="closeCart()">Parfait, merci</button>
-        </div>`
-      : `<div class="modal-success">
+    if(saved){
+      renderBookingConfirmation();
+    } else {
+      // Base injoignable : on bascule sur WhatsApp pour ne jamais perdre la commande
+      bookingWa('send');
+      document.getElementById('cartBody').innerHTML = `<div class="modal-success">
           <div class="ok ok-wa"><span class="wa-ico">${WA_SVG}</span></div>
           <h3>Plus qu'une étape, ${esc(name)} !</h3>
-          <p>WhatsApp vient de s'ouvrir avec votre réservation. <b>Appuyez bien sur « Envoyer »</b> : sans cette validation, le magasin ne la reçoit pas.</p>
+          <p>WhatsApp vient de s'ouvrir avec votre réservation <b>${esc(ref)}</b>. <b>Appuyez bien sur « Envoyer »</b> : sans cette validation, le magasin ne la reçoit pas.</p>
           <p class="modal-call">Un doute ? Appelez le magasin au <a href="tel:+33784576065">07 84 57 60 65</a>.</p>
           <button class="btn" onclick="closeCart()">C'est envoyé, merci !</button>
         </div>`;
+    }
     cart=[]; chosenSlot='Dès que possible'; saveCart(); updateCartButton(); refreshAllCtrls();
   }
+
+
+  /* =====================================================================
+     Petits utilitaires partagés
+     ===================================================================== */
+  function toastMsg(t){
+    const el = document.getElementById('gmToast'); if(!el) return;
+    el.textContent = t; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(()=>el.classList.remove('show'), 2600);
+  }
+  const slugify = s => norm(s).replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60) || 'produit';
+  const productPath = p => `/p/${slugify(p.name)}-${p.id}`;
+  const SITE = 'https://www.gammemarket-cholet.fr';
+  async function shareProduct(id){
+    const p = allProducts.find(x=>x.id===id); if(!p) return;
+    const url = SITE + productPath(p);
+    const text = `${p.name}${p.price>0?' · '+eur(p.price):''} chez Gamme Market, Cholet`;
+    if(navigator.share){ try { await navigator.share({ title:p.name, text, url }); return; } catch(e){ if(e && e.name==='AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); toastMsg('Lien copié : collez-le dans WhatsApp ou TikTok'); }
+    catch(e){ window.open('https://wa.me/?text='+encodeURIComponent(text+' '+url), '_blank', 'noopener'); }
+  }
+  // Mots clés tolérants : minuscules, sans accents, « 1kg » = « 1 kg », pluriels simples ignorés
+  function keyWords(s){
+    return norm(s).replace(/[^a-z0-9]+/g,' ').replace(/(\d)([a-z])/g,'$1 $2').split(' ')
+      .filter(Boolean).map(w=> w.length>3 ? w.replace(/[sx]$/,'') : w);
+  }
+  const BULB_SVG = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>';
+  const CAM_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>';
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  const SHARE_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>';
+
+  /* =====================================================================
+     Boîte à idées : suggestions de produits
+     ===================================================================== */
+  let ideas = [];
+  let votedIdeas = new Set();
+  try { votedIdeas = new Set(JSON.parse(localStorage.getItem('gm_votes')||'[]')); } catch(e){}
+  const saveVotes = () => { try { localStorage.setItem('gm_votes', JSON.stringify([...votedIdeas].slice(-200))); } catch(e){} };
+  const IDEA_STATUS = { etude:"À l'étude", commandee:'Commandée', arrivee:'En rayon' };
+  const IDEA_CATS = ['Épicerie','Frais & surgelés','Boissons','Beauté & soins','Autre'];
+  const COUNTRIES = ['Bénin','Burkina Faso','Cameroun','Cap-Vert','Centrafrique','Comores','Congo','Côte d\'Ivoire','Gabon','Ghana','Guinée','Haïti','Madagascar','Mali','Maroc','Martinique / Guadeloupe','Mauritanie','Niger','Nigeria','RD Congo','Réunion','Sénégal','Tchad','Togo','Autre'];
+
+  async function loadIdeas(){
+    try {
+      const { data, error } = await sb.rpc('suggestion_list');
+      if(error) throw error;
+      ideas = data || [];
+    } catch(e){ console.warn('suggestions:', e); ideas = []; }
+    renderIdeas();
+  }
+  function ideaMeta(s){
+    const parts = [`${s.votes} demande${s.votes>1?'s':''}`];
+    if(IDEA_STATUS[s.status]) parts.push(IDEA_STATUS[s.status]);
+    else if(s.country) parts.push(s.country);
+    return parts.join(' · ');
+  }
+  function ideaRow(s, rank){
+    const done = votedIdeas.has(s.id);
+    const inShop = s.status==='arrivee' && s.product_id && allProducts.some(p=>p.id===s.product_id);
+    const action = inShop
+      ? `<button type="button" class="idea-vote is-shop" onclick="openReserve(${s.product_id})">Voir</button>`
+      : (s.status==='arrivee'
+        ? `<span class="idea-tag">En rayon</span>`
+        : `<button type="button" class="idea-vote${done?' is-done':''}" onclick="voteIdea(${s.id})" ${done?'disabled aria-label="Demande déjà soutenue"':`aria-label="Moi aussi : soutenir ${esc(s.name)}"`}>${done?'Compté':'Moi aussi'}</button>`);
+    return `<div class="idea-row" data-idea="${s.id}">
+        ${rank?`<span class="idea-rank" aria-hidden="true">${rank}</span>`:''}
+        <div class="idea-txt"><b>${esc(s.name)}</b><span>${esc(ideaMeta(s))}</span></div>
+        ${action}
+      </div>`;
+  }
+  function similarIdeas(q, n){
+    const qt = keyWords(q).filter(w=>w.length>1); if(!qt.length) return [];
+    const hit = (a,b) => a===b || (a.length>=3 && b.length>=3 && (a.startsWith(b) || b.startsWith(a)));
+    return ideas.map(s=>{
+      const words = keyWords([s.name].concat(s.aliases||[]).join(' '));
+      const score = qt.filter(t=>words.some(w=>hit(w,t))).length / qt.length;
+      return { s, score };
+    }).filter(x=>x.score>=0.5).sort((a,b)=> b.score-a.score || b.s.votes-a.s.votes).slice(0, n||3).map(x=>x.s);
+  }
+  function renderIdeas(){
+    const top = document.getElementById('ideasTop'); if(!top) return;
+    const open = ideas.filter(s=>s.status!=='arrivee');
+    const title = document.getElementById('ideasTopTitle');
+    if(!open.length){
+      if(title) title.textContent = 'Soyez le premier';
+      top.innerHTML = `<div class="idea-first"><span class="idea-empty-ic">${BULB_SVG}</span><p>Aucune demande pour le moment. Le produit de chez vous qui vous manque à Cholet, c'est lequel&nbsp;?</p></div>`;
+    } else {
+      if(title) title.textContent = 'Les plus demandés';
+      top.innerHTML = open.slice(0,4).map((s,i)=>ideaRow(s,i+1)).join('') +
+        `<p class="idea-hint">Un appui sur « Moi aussi » suffit, sans formulaire.</p>`;
+    }
+    const won = ideas.filter(s=>s.status==='arrivee').sort((a,b)=> new Date(b.updated_at)-new Date(a.updated_at)).slice(0,4);
+    const box = document.getElementById('ideasWon');
+    if(box){ box.hidden = !won.length; box.innerHTML = won.length ? `<span>Arrivé grâce à vous</span><b>${won.map(s=>esc(s.name)).join(', ')}</b>` : ''; }
+  }
+  function refreshIdeaRows(id){
+    const s = ideas.find(x=>x.id===id); if(!s) return;
+    document.querySelectorAll(`[data-idea="${id}"]`).forEach(el=>{
+      const r = el.querySelector('.idea-rank');
+      el.outerHTML = ideaRow(s, r ? r.textContent : 0);
+    });
+  }
+  async function voteIdea(id){
+    if(votedIdeas.has(id)) return;
+    document.querySelectorAll(`[data-idea="${id}"] .idea-vote`).forEach(b=>{ b.disabled = true; });
+    const { data, error } = await sb.rpc('suggestion_vote', { p_id:id });
+    if(error){
+      document.querySelectorAll(`[data-idea="${id}"] .idea-vote`).forEach(b=>{ b.disabled = false; });
+      toastMsg(error.message || "Impossible d'enregistrer pour le moment."); return;
+    }
+    votedIdeas.add(id); saveVotes();
+    const s = ideas.find(x=>x.id===id); if(s && data && data.votes) s.votes = data.votes;
+    refreshIdeaRows(id);
+    document.querySelectorAll(`[data-idea="${id}"]`).forEach(el=>{
+      el.insertAdjacentHTML('afterend', `<button type="button" class="idea-follow" data-follow="${id}" onclick="openFollow(${id})">Merci ! Être prévenu quand il arrive&nbsp;?</button>`);
+    });
+  }
+
+  // Bloc « Pas encore en rayon » (recherche sans résultat)
+  function ideaEmptyHtml(q){
+    const sim = similarIdeas(q, 2);
+    return `<div class="idea-empty">
+        <span class="idea-empty-ic">${BULB_SVG}</span>
+        <h4>Pas encore en rayon…</h4>
+        <p>Dites-nous ce qui vous manque. Si plusieurs clients le demandent, on le fait venir.</p>
+        <button type="button" class="btn" onclick="openIdea('${jsArg(q)}')">Suggérer « ${esc(q.length>32?q.slice(0,30)+'…':q)} »</button>
+      </div>` + (sim.length ? `<div class="idea-similar"><span class="idea-label">Déjà demandé par d'autres clients</span>${sim.map(s=>ideaRow(s,0)).join('')}</div>` : '');
+  }
+
+  /* ----- Formulaire de suggestion ----- */
+  let ideaPhoto = null;
+  function openIdea(prefill){
+    ideaPhoto = null;
+    closeSearch(true);
+    document.getElementById('ideaBody').innerHTML = `
+      <h3 class="modal-title" id="ideaTitle">Suggérer un produit</h3>
+      <p class="idea-sub">30 secondes. Seul le nom est obligatoire.</p>
+      <form class="idea-form" onsubmit="submitIdea(); return false;" novalidate>
+        <div class="modal-field"><label for="idName">Nom du produit <em>*</em></label>
+          <input type="text" id="idName" maxlength="80" autocomplete="off" placeholder="Ex : attiéké, gari, savon noir…" value="${esc(prefill||'')}" oninput="ideaDupCheck()"></div>
+        <div id="idDup"></div>
+        <div class="modal-field"><label for="idBrand">Marque et format</label>
+          <input type="text" id="idBrand" maxlength="80" autocomplete="off" placeholder="Ex : Bonnet Rouge, sachet 500 g"></div>
+        <fieldset class="idea-cats"><legend>Catégorie</legend>
+          ${IDEA_CATS.map(c=>`<label class="idea-chip"><input type="radio" name="idCat" value="${esc(c)}"><span>${esc(c)}</span></label>`).join('')}
+        </fieldset>
+        <div class="modal-field"><label for="idCountry">Pays d'origine</label>
+          <input type="text" id="idCountry" maxlength="40" list="idCountries" autocomplete="off" placeholder="Choisir ou écrire un pays">
+          <datalist id="idCountries">${COUNTRIES.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></div>
+        <label class="idea-photo" id="idPhotoBox">
+          <span class="idea-photo-ic">${CAM_SVG}</span>
+          <span class="idea-photo-txt"><b id="idPhotoLabel">Ajouter une photo de l'emballage</b><small>Facultatif · aide à trouver le bon produit</small></span>
+          <input type="file" id="idPhoto" accept="image/*" onchange="ideaPhotoPicked(this)">
+        </label>
+        <div class="idea-notify">
+          <label class="idea-switch"><span><b>Me prévenir quand il arrive</b><small>Par WhatsApp ou e-mail, une seule fois.</small></span>
+            <input type="checkbox" id="idNotify" onchange="document.getElementById('idNotifyFields').hidden=!this.checked"><i aria-hidden="true"></i></label>
+          <div id="idNotifyFields" hidden>
+            <div class="modal-field"><label for="idFirst">Prénom</label><input type="text" id="idFirst" maxlength="40" autocomplete="given-name" placeholder="Ex : Awa"></div>
+            <div class="modal-field"><label for="idContact">WhatsApp ou e-mail</label><input type="text" id="idContact" maxlength="120" autocomplete="tel" inputmode="email" placeholder="06 12 34 56 78 ou awa@mail.fr"></div>
+          </div>
+        </div>
+        <input type="text" id="idWebsite" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="idea-legal">Vos coordonnées servent uniquement à vous prévenir de l'arrivée de ce produit, puis sont supprimées. <a href="/politique-confidentialite" target="_blank" rel="noopener">Confidentialité</a></p>
+        <div class="modal-err" id="idErr" role="alert"></div>
+        <button type="submit" class="btn idea-submit" id="idSubmit">Envoyer ma suggestion</button>
+      </form>`;
+    document.getElementById('ideaModal').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    ideaDupCheck();
+    setTimeout(()=>{ const n = document.getElementById('idName'); if(n && !prefill) n.focus(); }, 60);
+  }
+  function closeIdea(){
+    document.getElementById('ideaModal').classList.remove('open');
+    document.body.style.overflow = '';
+  }
+  let dupTimer;
+  function ideaDupCheck(){
+    clearTimeout(dupTimer);
+    dupTimer = setTimeout(()=>{
+      const box = document.getElementById('idDup'); if(!box) return;
+      const q = (document.getElementById('idName').value||'').trim();
+      const sim = q.length>=3 ? similarIdeas(q, 2) : [];
+      box.innerHTML = sim.length ? `<div class="idea-dup"><b>Ça ressemble à une demande existante</b>${sim.map(s=>ideaRow(s,0)).join('')}<span>Même produit&nbsp;? « Moi aussi » suffit. Sinon, continuez.</span></div>` : '';
+    }, 180);
+  }
+  function ideaPhotoPicked(input){
+    const f = input.files && input.files[0];
+    const label = document.getElementById('idPhotoLabel');
+    if(!f){ ideaPhoto = null; return; }
+    if(!/^image\//.test(f.type)){ ideaPhoto = null; input.value=''; toastMsg('Choisissez une image.'); return; }
+    ideaPhoto = f;
+    document.getElementById('idPhotoBox').classList.add('has-file');
+    if(label) label.textContent = 'Photo ajoutée : ' + (f.name.length>28 ? f.name.slice(0,26)+'…' : f.name);
+  }
+  // Photo réduite à 1280 px et convertie en JPEG avant envoi (plus léger, métadonnées GPS retirées)
+  function shrinkImage(file){
+    return new Promise((resolve, reject)=>{
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = ()=>{
+        URL.revokeObjectURL(url);
+        const k = Math.min(1, 1280/Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+        const ctx = c.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height); ctx.drawImage(img,0,0,c.width,c.height);
+        c.toBlob(b=> b ? resolve(b) : reject(new Error('conversion')), 'image/jpeg', 0.82);
+      };
+      img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('image illisible')); };
+      img.src = url;
+    });
+  }
+  const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c=>{ const r=Math.random()*16|0; return (c==='x'?r:(r&3|8)).toString(16); });
+  const validContact = v => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) || (v.replace(/\D/g,'').length>=9 && v.replace(/\D/g,'').length<=15);
+  async function submitIdea(){
+    const $ = id => document.getElementById(id);
+    const err = $('idErr'), btn = $('idSubmit');
+    const fail = t => { err.textContent = t; err.classList.add('show'); };
+    err.classList.remove('show');
+    const name = ($('idName').value||'').replace(/\s+/g,' ').trim();
+    const notify = $('idNotify').checked;
+    const first = notify ? ($('idFirst').value||'').trim() : '';
+    const contact = notify ? ($('idContact').value||'').trim() : '';
+    if(name.length<2){ fail('Indiquez le nom du produit.'); $('idName').focus(); return; }
+    if(notify && !validContact(contact)){ fail('Indiquez un numéro WhatsApp ou un e-mail valide pour être prévenu.'); $('idContact').focus(); return; }
+    const catEl = document.querySelector('input[name="idCat"]:checked');
+    btn.disabled = true; btn.textContent = 'Envoi…';
+    let photoPath = null;
+    if(ideaPhoto){
+      try {
+        const blob = await shrinkImage(ideaPhoto);
+        const path = uuid() + '.jpg';
+        const { error } = await sb.storage.from('suggestions').upload(path, blob, { contentType:'image/jpeg', upsert:false });
+        if(!error) photoPath = path; else console.warn('photo suggestion:', error);
+      } catch(e){ console.warn('photo suggestion:', e); }
+    }
+    const { data, error } = await sb.rpc('suggestion_submit', {
+      p_name: name, p_brand: ($('idBrand').value||'').trim() || null, p_category: catEl ? catEl.value : null,
+      p_country: ($('idCountry').value||'').trim() || null, p_photo_path: photoPath,
+      p_first_name: first || null, p_contact: contact || null, p_website: $('idWebsite').value || null
+    });
+    btn.disabled = false; btn.textContent = 'Envoyer ma suggestion';
+    if(error){ fail(error.message || "La suggestion n'a pas pu être envoyée. Réessayez dans un instant."); return; }
+    if(data && data.id){ votedIdeas.add(data.id); saveVotes(); }
+    ideaThanks(name, (data && data.votes) || 1, first, !!contact);
+    loadIdeas();
+  }
+  function ideaThanks(name, votes, first, followed){
+    document.getElementById('ideaBody').innerHTML = `
+      <div class="idea-thanks">
+        <span class="idea-ok">${CHECK_SVG}</span>
+        <h3 class="modal-title" id="ideaTitle">Merci${first?' '+esc(first):''}&nbsp;!</h3>
+        <p>Votre demande « ${esc(name)} » est bien enregistrée.</p>
+        ${votes>1
+          ? `<div class="idea-count"><b>${votes}</b><span>clients veulent ce produit. Plus il y a de demandes, plus il passe en priorité.</span></div>`
+          : `<div class="idea-count"><b>1<sup>re</sup></b><span>demande pour ce produit. Partagez la boîte à idées : plus il y a de demandes, plus il passe en priorité.</span></div>`}
+        <ol class="idea-steps" aria-label="Suivi de la demande"><li class="on">Reçue</li><li>Commandée</li><li>En rayon</li></ol>
+        <p class="idea-small">${followed ? 'On vous prévient dès qu\'il arrive en rayon.' : 'Revenez voir la boîte à idées : le statut de votre demande y est affiché.'}</p>
+        <button type="button" class="btn" onclick="closeIdea()">Retour aux rayons</button>
+        <button type="button" class="btn ghost" onclick="openIdea('')">Suggérer autre chose</button>
+      </div>`;
+  }
+  // Après un « Moi aussi » : laisser un contact pour être prévenu
+  function openFollow(id){
+    const s = ideas.find(x=>x.id===id); if(!s) return;
+    document.getElementById('ideaBody').innerHTML = `
+      <h3 class="modal-title" id="ideaTitle">Être prévenu</h3>
+      <p class="idea-sub">Pour « ${esc(s.name)} ». On vous écrit une seule fois, quand il arrive en rayon.</p>
+      <form onsubmit="submitFollow(${id}); return false;" novalidate>
+        <div class="modal-field"><label for="fwFirst">Prénom</label><input type="text" id="fwFirst" maxlength="40" autocomplete="given-name" placeholder="Ex : Awa"></div>
+        <div class="modal-field"><label for="fwContact">WhatsApp ou e-mail</label><input type="text" id="fwContact" maxlength="120" autocomplete="tel" placeholder="06 12 34 56 78 ou awa@mail.fr"></div>
+        <p class="idea-legal">Votre contact sert uniquement à vous prévenir de l'arrivée de ce produit, puis est supprimé.</p>
+        <div class="modal-err" id="fwErr" role="alert"></div>
+        <button type="submit" class="btn idea-submit" id="fwBtn">Me prévenir</button>
+      </form>`;
+    document.getElementById('ideaModal').classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  async function submitFollow(id){
+    const err = document.getElementById('fwErr'), btn = document.getElementById('fwBtn');
+    const first = (document.getElementById('fwFirst').value||'').trim();
+    const contact = (document.getElementById('fwContact').value||'').trim();
+    if(!validContact(contact)){ err.textContent='Indiquez un numéro WhatsApp ou un e-mail valide.'; err.classList.add('show'); return; }
+    btn.disabled = true;
+    const { error } = await sb.rpc('suggestion_follow', { p_id:id, p_first_name:first||null, p_contact:contact });
+    btn.disabled = false;
+    if(error){ err.textContent = error.message || 'Réessayez dans un instant.'; err.classList.add('show'); return; }
+    document.querySelectorAll(`[data-follow="${id}"]`).forEach(el=>el.remove());
+    closeIdea(); toastMsg('C\'est noté : on vous prévient à son arrivée.');
+  }
+
+  /* =====================================================================
+     Recherche unique : tout le magasin
+     ===================================================================== */
+  let gsScope = 'all', gsTimer, gsQuery = '';
+  function openSearch(){
+    const o = document.getElementById('gsOverlay'); if(!o) return;
+    o.hidden = false; document.body.style.overflow = 'hidden';
+    document.body.classList.add('gs-on');
+    renderSearch();
+    setTimeout(()=>document.getElementById('gsInput').focus(), 30);
+  }
+  function closeSearch(keepScroll){
+    const o = document.getElementById('gsOverlay'); if(!o || o.hidden) return;
+    o.hidden = true; document.body.classList.remove('gs-on');
+    if(!keepScroll) document.body.style.overflow = '';
+  }
+  function gsInputChanged(v){ clearTimeout(gsTimer); gsTimer = setTimeout(()=>{ gsQuery = v.trim(); renderSearch(); }, 120); }
+  function gsSetScope(s){ gsScope = s; renderSearch(); }
+  function searchProducts(q){
+    const qt = keyWords(q); if(!qt.length) return [];
+    return allProducts.map(p=>{
+      const nameW = keyWords(p.name), all = nameW.concat(keyWords(p.category), keyWords(p.unit));
+      const ok = qt.every(t=> all.some(w=> w.startsWith(t) || (t.length>=4 && w.includes(t))));
+      if(!ok) return null;
+      let score = 0; qt.forEach(t=>{ if(nameW.some(w=>w.startsWith(t))) score += 2; });
+      if(norm(p.name).startsWith(norm(q))) score += 3;
+      if(p.qty<=0) score -= 1;
+      return { p, score };
+    }).filter(Boolean).sort((a,b)=> b.score-a.score).map(x=>x.p);
+  }
+  function gsRow(p){
+    const media = p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy" decoding="async">` : `<span style="background:${esc(p.color||'#EFE2CC')}">${esc(p.emoji||'🛒')}</span>`;
+    const s = statusOf(p.qty);
+    return `<div class="gs-row">
+        <button type="button" class="gs-thumb" onclick="closeSearch();openReserve(${p.id})" aria-label="Voir ${esc(p.name)}">${media}</button>
+        <button type="button" class="gs-txt" onclick="closeSearch();openReserve(${p.id})"><b>${esc(p.name)}</b><span>${esc(p.category||'')}${s.badge!=='b-in'?` · <em class="${s.badge}">${s.label}</em>`:''}</span></button>
+        <span class="gs-price">${p.price>0?eur(p.price):''}</span>
+        <div class="tile-ctrl gs-ctrl" data-ctrl="${p.id}">${ctrlHtml(p)}</div>
+      </div>`;
+  }
+  function goShelf(key, cat){
+    closeSearch();
+    setShelfCat(key, cat);
+    const sec = document.getElementById(shelves[key].section);
+    if(sec) sec.scrollIntoView({ block:'start', behavior: reduceMotion?'auto':'smooth' });
+  }
+  function renderSearch(){
+    const body = document.getElementById('gsBody'), tabs = document.getElementById('gsTabs'); if(!body) return;
+    const q = gsQuery;
+    const catList = (key) => catsOf(key).map(c=>({ key, name:c.name, n:c.n }));
+    const allCats = catList('food').concat(catList('beauty'));
+    if(!q){
+      tabs.innerHTML = '';
+      body.innerHTML = `<span class="idea-label">Rayons</span>
+        <div class="gs-cats">${allCats.map(c=>`<button type="button" class="gs-cat" onclick="goShelf('${c.key}','${jsArg(c.name)}')">${esc(c.name)} <span>${c.n}</span></button>`).join('')}</div>
+        <button type="button" class="gs-idea" onclick="openIdea('')">Un produit vous manque&nbsp;? Suggérez-le</button>`;
+      return;
+    }
+    const res = searchProducts(q);
+    const food = res.filter(p=>!isBeauty(p.category)), beauty = res.filter(p=>isBeauty(p.category));
+    if(gsScope==='food' && !food.length) gsScope='all';
+    if(gsScope==='beauty' && !beauty.length) gsScope='all';
+    const tab = (k, label, n) => `<button type="button" role="tab" class="gs-tab${gsScope===k?' is-on':''}" aria-selected="${gsScope===k}" onclick="gsSetScope('${k}')">${label} <span>${n}</span></button>`;
+    tabs.innerHTML = res.length ? tab('all','Tout',res.length) + (food.length?tab('food','Alimentaire',food.length):'') + (beauty.length?tab('beauty','Beauté',beauty.length):'') : '';
+    const list = gsScope==='food' ? food : gsScope==='beauty' ? beauty : res;
+    const qt = keyWords(q);
+    const cats = allCats.filter(c=> qt.some(t=> keyWords(c.name).some(w=>w.startsWith(t)))).slice(0,4);
+    let html = '';
+    if(cats.length) html += `<span class="idea-label">Rayons</span><div class="gs-cats">${cats.map(c=>`<button type="button" class="gs-cat" onclick="goShelf('${c.key}','${jsArg(c.name)}')">${esc(c.name)} <span>${c.n}</span></button>`).join('')}</div>`;
+    if(list.length){
+      html += `<span class="idea-label">Produits</span><div class="gs-list">${list.slice(0,40).map(gsRow).join('')}</div>`;
+      if(list.length>40) html += `<p class="gs-more">${list.length-40} autres résultats : précisez votre recherche.</p>`;
+      html += `<button type="button" class="gs-idea" onclick="openIdea('${jsArg(q)}')">Pas trouvé ce que vous cherchez&nbsp;? Suggérer un produit</button>`;
+    } else {
+      html += ideaEmptyHtml(q);
+    }
+    body.innerHTML = html;
+  }
+  document.addEventListener('keydown', e=>{
+    if(e.key!=='Escape') return;
+    const o = document.getElementById('gsOverlay');
+    if(o && !o.hidden){ closeSearch(); return; }
+    if(document.getElementById('ideaModal').classList.contains('open')) closeIdea();
+  });
+
+  /* =====================================================================
+     Réservation confirmée : numéro, calendrier
+     ===================================================================== */
+  function makeRef(){
+    const d = new Date(), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let r = ''; const rnd = (window.crypto && crypto.getRandomValues) ? crypto.getRandomValues(new Uint8Array(4)) : [0,0,0,0].map(()=>Math.random()*256|0);
+    for(let i=0;i<4;i++) r += A[rnd[i] % A.length];
+    return `GM-${pad2(d.getDate())}${pad2(d.getMonth()+1)}-${r}`;
+  }
+  // Date et heure du retrait : créneau du jour, ou du lendemain s'il est déjà passé
+  function pickupDate(slot){
+    const now = new Date(), m = String(slot||'').match(/(\d{1,2})h(\d{2})/);
+    if(!m) return { start: now, asap: true };
+    const d = new Date(now); d.setHours(+m[1], +m[2], 0, 0);
+    if(d < now) d.setDate(d.getDate()+1);
+    return { start: d, asap: false };
+  }
+  function pickupLabel(slot){
+    const { start, asap } = pickupDate(slot);
+    if(asap) return "Dès que possible · mis de côté pendant 1 h";
+    const today = new Date().toDateString() === start.toDateString();
+    const day = today ? "Aujourd'hui" : start.toLocaleDateString('fr-FR',{weekday:'long', day:'numeric', month:'long'});
+    const h = start.getHours();
+    return `${day.charAt(0).toUpperCase()+day.slice(1)} · ${h} h à ${h+1} h`;
+  }
+  function icsFor(ref, slot, lines){
+    const { start } = pickupDate(slot);
+    const end = new Date(start.getTime()+60*60*1000);
+    const f = d => `${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+    const clean = t => String(t).replace(/[\\;,]/g, m=>'\\'+m).replace(/\r?\n/g,'\\n');
+    return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gamme Market//Reservation//FR','BEGIN:VEVENT',
+      `UID:${ref}@gammemarket-cholet.fr`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`,
+      `SUMMARY:${clean('Retrait Gamme Market ('+ref+')')}`, `LOCATION:${clean('Gamme Market, 53 Rue Nationale, 49300 Cholet')}`,
+      `DESCRIPTION:${clean(lines.join('\n'))}`, 'END:VEVENT','END:VCALENDAR'].join('\r\n');
+  }
+  let lastBooking = null;
+  function addBookingToCalendar(){
+    if(!lastBooking) return;
+    const b = lastBooking;
+    const blob = new Blob([icsFor(b.ref, b.pickup, b.lines)], { type:'text/calendar;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `reservation-${b.ref}.ics`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  }
+  function bookingWa(kind){
+    if(!lastBooking) return;
+    const b = lastBooking;
+    const msg = kind==='change'
+      ? `Bonjour Gamme Market, je souhaite modifier ou annuler ma réservation ${b.ref} (${b.name}).`
+      : `Bonjour Gamme Market 👋\nRéservation ${b.ref} :\n${b.lines.map(l=>'• '+l).join('\n')}\nTotal estimé : ~${eur(b.sum)}\nRécupération : ${b.pickup}\nNom : ${b.name}\nNuméro : ${b.phone}`;
+    window.open('https://wa.me/'+WHATSAPP_GERANT+'?text='+encodeURIComponent(msg), '_blank', 'noopener');
+  }
+  function renderBookingConfirmation(){
+    const b = lastBooking;
+    const t = document.getElementById('cartTitle'); if(t) t.hidden = true;
+    document.getElementById('cartBody').innerHTML = `
+      <div class="booking">
+        <span class="idea-ok">${CHECK_SVG}</span>
+        <h3>Réservation envoyée</h3>
+        <div class="booking-ref"><span>Votre numéro</span><strong>${esc(b.ref)}</strong><small>À donner en caisse. Le magasin vous appelle au ${esc(b.phone)} en cas d'indisponibilité.</small></div>
+        <ul class="booking-lines">${b.items.map(it=>`<li><span>${esc(it.label)}</span><b>${it.amount}</b></li>`).join('')}</ul>
+        <div class="booking-total"><span>Total à régler en magasin</span><strong>~ ${eur(b.sum)}</strong></div>
+        <div class="booking-slot">
+          <div><b>${esc(pickupLabel(b.pickup))}</b><span>53 Rue Nationale, Cholet</span></div>
+          ${/\dh\d{2}/.test(b.pickup) ? '<button type="button" onclick="addBookingToCalendar()">Ajouter au calendrier</button>' : ''}
+        </div>
+        <button type="button" class="btn btn-wa booking-wa" onclick="bookingWa('send')"><span class="wa-ico">${WA_SVG}</span> Écrire au magasin (facultatif)</button>
+        <button type="button" class="link-btn" onclick="bookingWa('change')">Modifier ou annuler ma réservation</button>
+        <button type="button" class="btn ghost booking-done" onclick="closeCart()">Continuer sur le site</button>
+      </div>`;
+  }
+
+  // Liens directs : /#liste ouvre la liste de courses, /#suggerer ouvre la boîte à idées
+  function handleHash(){
+    if(location.hash==='#liste'){ history.replaceState(null,'',location.pathname); openCart(); }
+    else if(location.hash==='#suggerer'){ history.replaceState(null,'',location.pathname); openIdea(''); }
+  }
+  window.addEventListener('hashchange', handleHash);
+  handleHash();
+  loadIdeas();
 
   // Bouton "retour en haut" + ombre du menu collant au défilement
   const toTop = document.getElementById('toTop');
@@ -858,7 +1362,7 @@
   (function(){
     if(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     if(!('IntersectionObserver' in window)) return;
-    const secs = document.querySelectorAll('#produits, #beaute, #services, #apropos, #infos, #avis');
+    const secs = document.querySelectorAll('#produits, #beaute, #idees, #services, #apropos, #infos, #avis');
     secs.forEach(s => s.classList.add('reveal'));
     const io = new IntersectionObserver((entries)=>{
       entries.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
